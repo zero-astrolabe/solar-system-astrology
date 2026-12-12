@@ -7,3 +7,8 @@ output/
 .env
 .vscode/
 .idea/
+*.astra
+Astrolabe*.html
+*.local.json
+*.zip
+private/

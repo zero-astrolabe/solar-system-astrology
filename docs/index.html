@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="zh-HK">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0c1016">
+  <meta name="description" content="免費互動星盤。輸入生日，探索十顆星體、行運相位同未來 28 日走勢。免註冊，在瀏覽器計算及儲存。">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+  <title>星軌 Astrolabe · 免費個人星盤</title>
+  <link rel="icon" href="mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#reading">跳到星象解讀</a>
+<header>
+  <div class="brand"><img src="mark.svg" alt="" width="44" height="44"><h1>星軌</h1><span>Astrolabe</span></div>
+  <nav aria-label="主要功能">
+    <button id="home" class="current" aria-current="page"><i data-i="orbit"></i>星盤</button>
+    <button id="library"><i data-i="book"></i>我的紀錄</button>
+  </nav>
+  <div class="actions">
+    <button id="guide" class="icon" aria-label="使用指南" title="使用指南"><i data-i="help"></i></button>
+    <button class="primary" id="create"><i data-i="plus"></i>建立星盤</button>
+  </div>
+</header>
+<noscript>請啟用 JavaScript，星盤會喺你嘅裝置計算。</noscript>
+<main>
+  <section class="workspace" aria-label="星盤與走勢">
+    <div id="stage">
+      <canvas id="sky" role="img" aria-label="可縮放星盤。各星體嘅文字資料可喺星體位置查看。"></canvas>
+      <div class="dateBar">
+        <button id="dateBtn" aria-label="選擇日期及查詢時區"><time id="fullDate"></time><i data-i="down"></i></button>
+        <div class="subline"><span id="weekday"></span><span id="zone"></span></div>
+      </div>
+      <div class="views group">
+        <button id="tilt" aria-pressed="true">立體</button><button id="flat" aria-pressed="false">平面</button>
+      </div>
+      <div id="tip" hidden></div>
+      <div class="tools">
+        <div class="legend">
+          <span class="mint">和諧</span><span class="rose">拉扯</span><span class="gold">合相</span>
+          <button id="natal" aria-pressed="true" hidden>本命</button>
+        </div>
+        <div class="group zoom">
+          <button class="icon" id="out" aria-label="縮小"><i data-i="minus"></i></button>
+          <button class="icon" id="in" aria-label="放大"><i data-i="plus"></i></button>
+          <button class="icon" id="reset" aria-label="重設視角" title="重設視角"><i data-i="fit"></i></button>
+        </div>
+      </div>
+    </div>
+    <section class="timeline" aria-label="星象走勢">
+      <div class="row">
+        <button class="icon" id="play" aria-label="播放走勢"><i data-i="play"></i></button>
+        <h2 id="length">28 日走勢</h2>
+        <div id="jumps"></div>
+        <div class="stepper">
+          <button id="prev" class="icon" aria-label="上一日"><i data-i="left"></i></button>
+          <button id="today">今日</button>
+          <button id="next" class="icon" aria-label="下一日"><i data-i="right"></i></button>
+        </div>
+      </div>
+      <div id="plot">
+        <svg id="curve" viewBox="0 0 800 64" preserveAspectRatio="none" aria-hidden="true"></svg>
+        <input type="range" min="0" max="27" value="0" id="slider" aria-label="揀選走勢日期">
+      </div>
+      <div id="ticks"></div>
+    </section>
+  </section>
+  <aside id="reading" aria-label="星象解讀" tabindex="-1">
+    <div id="profiles"></div>
+    <div class="overview">
+      <div class="summary">
+        <div class="row"><h2 id="heading">今日星象</h2><button id="pin" class="icon" aria-label="收藏日期" hidden></button></div>
+        <div id="phase"></div>
+      </div>
+      <canvas id="moon" width="260" height="260" aria-hidden="true"></canvas>
+    </div>
+    <div class="stats">
+      <span class="mint">和諧 <b id="harm"></b></span>
+      <span class="rose">拉扯 <b id="tense"></b></span>
+      <span class="gold">合相 <b id="conj"></b></span>
+    </div>
+    <div id="personal" hidden></div>
+    <div class="tabs" role="group" aria-label="顯示內容">
+      <button data-panel="daily" aria-pressed="true">每日解讀</button>
+      <button data-panel="planets" aria-pressed="false">星體位置</button>
+      <button data-panel="signs" aria-pressed="false">十二星宮</button>
+    </div>
+    <div class="topic row">
+      <label for="topic">解讀主題</label>
+      <select id="topic"></select>
+      <button id="method" aria-label="相位與走勢點計"><i data-i="info"></i>點樣計</button>
+    </div>
+    <div id="details"></div>
+    <footer>占星解讀只供娛樂同自我反思。<a id="source" href="https://github.com/kenx1992-sudo/solar-system-astrology" rel="noreferrer" target="_blank" hidden>開源程式碼</a></footer>
+  </aside>
+</main>
+<dialog id="dialog" aria-labelledby="dlgTitle">
+  <div class="dialogTitle row">
+    <h2 id="dlgTitle"></h2><button id="close" class="icon" aria-label="關閉"><i data-i="close"></i></button>
+  </div>
+  <div id="formBody"></div>
+  <p class="error" id="error" role="alert"></p>
+</dialog>
+<div id="toast" role="status"></div>
+<script src="tables.js"></script>
+<script src="sky.js"></script>
+<script src="records.js"></script>
+<script src="dial.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

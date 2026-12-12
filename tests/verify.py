@@ -1,5 +1,8 @@
 """Compare the site against the original Python engine. No third-party packages."""
+import base64
+import hashlib
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -8,6 +11,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import ephemeris as ep
+import offline
 
 
 class SolarTests(unittest.TestCase):
@@ -41,6 +45,28 @@ class SolarTests(unittest.TestCase):
 
     def test_records(self):
         js_eval((ROOT / 'tests/records.cjs').read_text('utf-8'))
+
+    def test_offline_builds(self):
+        source = (ROOT / 'docs' / 'index.html').read_text('utf-8')
+        js_names = re.findall(r'<script src="([^"]+)"></script>',source)
+        self.assertEqual(len(js_names),5)
+        for duo in (False,True):
+            html = offline.build(duo)
+            self.assertEqual('<body data-duo>' in html, duo)
+            self.assertNotIn('<script src=',html)
+            self.assertNotIn('href="style.css"',html)
+            self.assertNotIn('https://github.com/',html)
+            self.assertNotIn('1995-06-15',html)
+            self.assertNotIn('unsafe-inline',html)
+            self.assertIn("connect-src 'none'",html)
+            scripts = re.findall(r'<script>(.*?)</script>',html,re.S)
+            self.assertEqual(scripts,[(ROOT / 'docs' / s).read_text('utf-8') for s in js_names])
+            styles = re.findall(r'<style>(.*?)</style>',html,re.S)
+            self.assertEqual(styles,[(ROOT / 'docs/style.css').read_text('utf-8')])
+            for part in scripts+styles:
+                digest=base64.b64encode(hashlib.sha256(part.encode()).digest()).decode()
+                self.assertIn("'sha256-"+digest+"'",html)
+            subprocess.run(['node','--check','-'],input='\n'.join(scripts).encode(),check=True)
 
 
 def js_eval(code):
