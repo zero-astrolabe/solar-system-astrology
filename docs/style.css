@@ -104,6 +104,37 @@ aside{background:var(--panel);border-left:1px solid var(--line);overflow-y:auto;
 .stats{gap:clamp(15px,2.4vw,42px);font-size:.93rem;color:#bac1c9;margin-bottom:14px}
 .stats b{color:var(--c);font:1.42rem Georgia}
 .stats span:before{content:"";height:7px;width:7px;border-radius:50%;background-color:var(--c)}
+.scoreCard{border:1px solid var(--line);border-left:4px solid var(--c,var(--gold));border-radius:12px;background:#ffffff06;padding:14px 16px;margin:4px 0 12px}
+.scoreHead{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.scoreMain{display:flex;align-items:baseline;gap:5px}
+.scoreVal{font:700 2.05rem/1 Georgia,serif;color:var(--c,var(--gold))}
+.scoreUnit{font-size:.95rem;color:var(--sub)}
+.scoreMeta{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+.scoreBadge{display:inline-flex;align-items:center;gap:4px;font-size:.82rem;font-weight:600;padding:3px 9px;border-radius:999px;border:1px solid color-mix(in srgb,var(--c,var(--gold)) 45%,transparent);color:var(--c,var(--gold));background:#00000033}
+.scoreRank{font-size:.78rem;color:var(--sub)}
+.scoreFormula{font-size:.8rem;color:var(--sub);margin-top:8px;padding-top:8px;border-top:1px dashed var(--line);overflow-wrap:anywhere}
+.scoreSummary{font-size:.9rem;line-height:1.7;color:var(--ink);margin-top:8px}
+.retroNote{font-size:.82rem;line-height:1.6;color:#f3cf95;background:#e5c28c14;border:1px dashed #e5c28c45;border-radius:8px;padding:7px 10px;margin-top:9px}
+.sectionLabel{font-size:.82rem;letter-spacing:.06em;color:var(--gold);font-weight:600;margin:18px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+.impactGrid{display:grid;grid-template-columns:1fr;gap:10px;margin-bottom:6px}
+.impactCard{border:1px solid var(--line);border-left:3px solid var(--c,#737e8f);border-radius:10px;background:#ffffff05;padding:12px 13px}
+.impactCard.neutral{--c:#8a95a6}
+.impactTop{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.impactTop b{font-size:.98rem;font-weight:600;color:var(--ink)}
+.domainBadge{font-size:.76rem;font-weight:600;color:var(--c,#b7bfcc);padding:2px 8px;border-radius:999px;border:1px solid color-mix(in srgb,var(--c,#8a95a6) 40%,transparent)}
+.domainCounts{display:inline-block;font-size:.76rem;color:var(--sub);margin-top:5px}
+.domainTags{display:flex;flex-wrap:wrap;gap:5px;margin:7px 0 6px}
+.domainTag{font-size:.76rem;color:var(--c);border:1px solid color-mix(in srgb,var(--c) 35%,transparent);background:#00000028;border-radius:6px;padding:2px 7px}
+.impactCard p{font-size:.87rem;line-height:1.68;color:#c7cdd7;margin-top:5px}
+.profilePill{gap:6px;padding:0 10px}
+.scoreChip{display:inline-flex;align-items:center;font-size:.74rem;font-weight:600;color:var(--c,var(--gold));border:1px solid color-mix(in srgb,var(--c,var(--gold)) 42%,transparent);background:#00000033;border-radius:999px;padding:1px 7px;line-height:1.45;white-space:nowrap}
+.recordTitle{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.selfBadge{font-size:.72rem;font-weight:700;color:#1b1713;background:var(--gold);border-radius:999px;padding:1px 7px;line-height:1.4}
+.relationTag{font-size:.72rem;color:var(--sub);border:1px solid var(--line);border-radius:999px;padding:1px 7px;line-height:1.4}
+.miniBtn{font-size:.78rem;min-height:32px;padding:0 8px;border:1px solid var(--line);color:var(--gold)}
+.relChips{display:flex;flex-wrap:wrap;gap:6px;margin-top:-7px}
+.chipBtn{min-height:32px;padding:0 10px;font-size:.82rem;border:1px solid var(--line);color:var(--sub);border-radius:999px}
+.searchInput{width:100%;margin-top:12px;min-height:42px}
 #personal{color:var(--sub);font-size:.86rem;overflow-wrap:anywhere;margin:12px 0}
 .tabs{height:54px;justify-content:space-between;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--panel);z-index:1}
 .tabs button{padding:0 3px;font-size:.98rem}

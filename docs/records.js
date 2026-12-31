@@ -14,8 +14,13 @@ const Records = (() => {
     Sky.chart(p.date,p.time || '12:00',p.tz);
     const name = text(p.name,24);
     if (!name) invalid();
-    return {id:p.id,name,date:p.date,time:p.time,tz:p.tz,topic:p.topic,note:text(p.note,120),
+    if (p.self !== undefined && typeof p.self !== 'boolean') invalid();
+    const relation = p.relation === undefined ? '' : text(p.relation,12);
+    const out = {id:p.id,name,date:p.date,time:p.time,tz:p.tz,topic:p.topic,note:text(p.note,120),
       pins:[...new Set(p.pins)].sort()};
+    if (p.self === true) out.self = true;
+    if (relation) out.relation = relation;
+    return out;
   }
   function validate(list) {
     if (!Array.isArray(list) || list.length>100 || new Set(list.map(p=>p.id)).size!==list.length) invalid();
@@ -66,5 +71,5 @@ const Records = (() => {
     const raw = await crypto.subtle.decrypt({name:'AES-GCM',iv:data.slice(23,35)},aes,data.slice(35));
     return validate(JSON.parse(new TextDecoder().decode(raw)));
   }
-  return {read,save,merge,pack,unpack,key};
+  return {read,save,merge,pack,unpack,validate,clean,key};
 })();

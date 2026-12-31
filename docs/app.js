@@ -34,25 +34,83 @@ if(privateEdition){
   document.querySelector('.brand span').textContent='雙人紀錄';
 }
 const dialog=$('dialog');
-let list=[],profile=null,day=0,topic='general',tz=-new Date().getTimezoneOffset()/60;
-let data,tab='daily',timer,messageTimer,storageOK=true;
+const localBridge=window.__astrolabeLocal||null;
+const legacyOwner=window.__astrolabeOwner?{...window.__astrolabeOwner,owner:true,self:true,relation:'自己'}:null;
+let list=[],profile=null,day=0,topic='general',tz=localBridge||legacyOwner?8:-new Date().getTimezoneOffset()/60;
+let data,tab='daily',timer,messageTimer,storageOK=true,syncWarned=false;
+const scoreCache=new Map();
+const formatScore=n=>(n>0?'+':n<0?'−':'')+Math.abs(n).toFixed(1);
+function scoreTier(score){
+  if(score>=4)return{symbol:'▲',label:'順勢高位',tone:'mint'};
+  if(score>=1.5)return{symbol:'↗',label:'穩步偏順',tone:'mint'};
+  if(score>-1)return{symbol:'◆',label:'平衡拉鋸',tone:'gold'};
+  return{symbol:'▽',label:'張力偏高',tone:'rose'};
+}
+const sortProfiles=items=>[...items].sort((a,b)=>Number(Boolean(b.self))-Number(Boolean(a.self)));
+function profileDayScore(p,dateStr){
+  const k=`${p.date}|${p.time}|${p.tz}|${dateStr}|${tz}`;
+  if(scoreCache.has(k))return scoreCache.get(k);
+  if(scoreCache.size>500)scoreCache.clear();
+  const s=Sky.dayScore(dateStr,p,tz);
+  scoreCache.set(k,s);
+  return s;
+}
+function updateLibraryLabel(){
+  const el=$('libraryLabel');
+  if(el)el.textContent=list.length?`多人名單 (${list.length})`:'多人名單';
+}
 function notify(msg){
   clearTimeout(messageTimer);$('toast').textContent=msg;
   messageTimer=setTimeout(()=>$('toast').textContent='',4200);
 }
+function syncDisk(nextList,activeId){
+  if(!localBridge?.api||!localBridge?.token)return;
+  fetch(localBridge.api,{
+    method:'POST',
+    headers:{'Content-Type':'application/json','X-Astrolabe-Token':localBridge.token},
+    body:JSON.stringify({list:nextList,active:activeId??null})
+  }).then(res=>{if(!res.ok)throw Error('sync '+res.status)}).catch(()=>{
+    if(!syncWarned){
+      syncWarned=true;
+      notify('已暫存於瀏覽器；如要永久寫入本機硬碟，請重新啟動星軌工作台。');
+    }
+  });
+}
 function load(){
-  try{
-    const db=Records.read();list=db.list;profile=list.find(p=>p.id===db.active)||null;
-    topic=profile?.topic||'general';
-  }catch{storageOK=false;notify('讀唔到本機紀錄，暫時只可查盤。')}
+  let localDb={list:[],active:null};
+  try{localDb=Records.read()}catch{storageOK=false}
+  if(localBridge?.initial&&Array.isArray(localBridge.initial.list)){
+    try{
+      let diskList=Records.validate(localBridge.initial.list);
+      let activeId=localBridge.initial.active||null;
+      const extra=localDb.list.filter(item=>!diskList.some(d=>d.id===item.id));
+      const merged=extra.length?Records.merge(diskList,extra):diskList;
+      if(merged.length!==diskList.length)syncDisk(merged,activeId);
+      list=merged;
+      if(storageOK)try{Records.save(list,activeId)}catch{storageOK=false}
+      profile=list.find(p=>p.id===activeId)||list.find(p=>p.self)||null;
+      topic=profile?.topic||'general';
+      updateLibraryLabel();
+      return;
+    }catch{notify('本機名單格式有誤，暫以瀏覽器紀錄載入。')}
+  }
+  list=localDb.list;
+  profile=list.find(p=>p.id===localDb.active)||list.find(p=>p.self)||null;
+  if(!profile&&legacyOwner)profile=legacyOwner;
+  topic=profile?.topic||'general';
+  if(!storageOK&&!localBridge)notify('讀唔到本機紀錄，暫時只可查盤。');
+  updateLibraryLabel();
 }
 function storeList(next,active){
   try{
-    if(!storageOK)throw Error();
-    if(JSON.stringify(Records.read().list)!==JSON.stringify(list)){
+    if(!storageOK&&!localBridge?.api)throw Error();
+    if(storageOK&&!localBridge?.api&&JSON.stringify(Records.read().list)!==JSON.stringify(list)){
       throw Error('changed');
     }
-    list=Records.save(next,active);
+    const checked=storageOK?Records.save(next,active):Records.validate(next);
+    list=checked;
+    if(localBridge?.api)syncDisk(list,active);
+    updateLibraryLabel();
     return true;
   }catch(err){
     const msg=err.message==='changed'?'另一個分頁改過紀錄，請重新整理再試。':'儲存失敗。請檢查瀏覽器儲存設定或容量。';
@@ -105,15 +163,55 @@ function plot(){
     <circle cx="${x}" cy="${py}" r="5" stroke="#efe1bb" stroke-width="2" fill="#d69e58"/>`;
 }
 
+function renderScoreCard(f){
+  const scores=data.frames.map(x=>x.score);
+  const maxS=Math.max(...scores),minS=Math.min(...scores);
+  const tier=scoreTier(f.score);
+  $('scoreCard').className='scoreCard '+tier.tone;
+  $('scoreVal').textContent=formatScore(f.score);
+  $('scoreBadge').textContent=tier.symbol+' '+tier.label;
+  $('scoreBadge').className='scoreBadge '+tier.tone;
+  $('scoreRank').textContent=maxS===minS?'28日走勢平穩':
+    f.score===maxS?'★ 28日最高位':
+    f.score===minS?'▽ 28日最低位':
+    `28日區間 ${formatScore(minS)} 至 ${formatScore(maxS)}`;
+  $('scoreFormula').textContent=`和諧 ${f.harm}（+${f.harm}） − 拉扯 ${f.tense}（−${f.tense}） ＋ 合相 ${f.conj}（+${(f.conj*0.5).toFixed(1)}） ＝ ${formatScore(f.score)} 分`;
+  const close=[...f.aspects].filter(a=>a.orb<=3).sort((p,q)=>p.orb-q.orb);
+  const top3=close.slice(0,3);
+  const topHarm=top3.filter(a=>a.nature==='harmonious').length;
+  const topTense=top3.filter(a=>a.nature==='tense').length;
+  let summary;
+  if(!close.length){
+    summary='今日無 3° 以內嘅緊密相位，外在推動同阻力都較輕，適合按自己節奏推進日常事務。';
+  }else if(f.score>=3&&topTense>=2){
+    summary=`表層有火花，底盤極穩陣：誤差最細嘅相位偏拉扯，體感未必零摩擦，但整體有 ${f.harm} 個和諧相位托底。只要唔急住硬碰，阻力好容易轉化成實質成果。`;
+  }else if(f.score>=2&&topHarm>=topTense){
+    summary=`今日順勢窗口明顯，助力多過阻力（${f.harm} 調和對 ${f.tense} 拉扯），適合趁機推進重點決定、整理合作或落地實事。`;
+  }else if(f.score<=-2){
+    summary=`今日張力偏高（拉扯 ${f.tense} 多於調和 ${f.harm}），容易遇上節奏唔夾或意見分歧。重要拍板宜慢半拍覆核，留返緩衝空間。`;
+  }else if(topTense>topHarm&&f.score>=0){
+    summary='整體算平穩，但眼前最貼身嘅相位帶點拉鋸，宜先處理小摩擦再推進，避免一時心急放大誤會。';
+  }else{
+    summary=`助力同拉扯大致抵銷（調和 ${f.harm}、拉扯 ${f.tense}、合相 ${f.conj}），表現取決於取捨——揀最值得集中嘅 1–2 件事做深做實。`;
+  }
+  $('scoreSummary').textContent=summary;
+  const retros=f.planets.filter(p=>p.retro);
+  if(retros.length){
+    $('retroNote').hidden=false;
+    $('retroNote').textContent=`↺ 逆行中：${retros.map(p=>`${p.zh}（${p.sign.name}）`).join('、')} — 宜覆核整理、補漏收口，忌盲目冒進。`;
+  }else{
+    $('retroNote').hidden=true;
+  }
+}
 function setDay(i){
   day=i;
   const f=data.frames[day],today=f.date===Sky.today();
-  $('slider').value=i;$('slider').setAttribute('aria-valuetext',f.date+'，指數 '+f.score);
+  $('slider').value=i;$('slider').setAttribute('aria-valuetext',f.date+'，分數 '+formatScore(f.score)+' 分');
   $('fullDate').textContent=f.date.replaceAll('-',' . ');
   $('fullDate').dateTime=f.date;
   $('weekday').textContent=f.weekday.zh;
   $('zone').textContent='12:00  '+timezone(tz);
-  $('heading').textContent=profile?.name || (today?'今日星象':short(f.date)+' 星象');
+  $('heading').textContent=profile?(profile.self?'★ ':'')+profile.name:(today?'今日星象':short(f.date)+' 星象');
   $('phase').textContent=f.moon+'  ·  月亮在'+f.planets[1].sign.name;
   $('pin').hidden=!profile?.id;
   $('pin').innerHTML=icon('pin');
@@ -123,10 +221,12 @@ function setDay(i){
   $('pin').setAttribute('aria-label',$('pin').title);
   $('personal').hidden=!profile;
   if(profile){
-    $('personal').textContent=[profile.id?'已儲存':'未儲存','太陽'+data.natal.planets[0].sign.name,
+    $('personal').textContent=[profile.self?'我':profile.relation||'',profile.owner?'本機私人檔':profile.id?'已儲存':'未儲存','太陽'+data.natal.planets[0].sign.name,
       '月亮'+data.natal.planets[1].sign.name,profile.time?'':'按中午估算',profile.note].filter(Boolean).join(' · ');
   }
   for(const n of ['harm','tense','conj'])$(n).textContent=f[n];
+  renderScoreCard(f);
+  renderProfiles();
   $('prev').disabled=f.date==='1800-01-01';$('next').disabled=f.date==='2050-12-31';
   Dial.update(f,data.natal,topic);
   plot();renderDetails();
@@ -144,6 +244,65 @@ const readings=[
  ['想像','分開想像同眼前嘅事','有新靈感，可以畫低或者錄段語音，遲啲再慢慢整理。','將已知嘅事同自己估嘅事分開寫，睇吓邊一點值得問清楚。'],
  ['取捨','睇清楚想保留嘅嘢','揀一個已經唔再合用嘅習慣，試下用更簡單嘅方法代替。','留意自己係咪捉得太緊。邊一部分可以交畀對方決定？']
 ];
+const impactDomains=[
+  {key:'career',title:'事業與決策',planets:['Sun','Mercury','Mars','Saturn','Jupiter'],
+    posAdvice:'適合定優先次序、盤點進度、傾實際條款並落地執行。',
+    negAdvice:'做大決定前先覆核時間同資源上限，避免攬太多或硬碰權威。',
+    mixAdvice:'做深唔好做闊：先收口手頭核心事項，有餘力先開新線。',
+    focusAdvice:'焦點集中於方向取捨，寫清楚下一步就可以推進。',
+    calmAdvice:'今日波動唔大，照原本節奏穩定完成手頭工作即可。'},
+  {key:'love',title:'感情與人際',planets:['Venus','Moon','Mars','Sun'],
+    posAdvice:'適合主動表達關心、約時間傾計，容易達成共識。',
+    negAdvice:'講嘢前停 3 秒，分清想解決問題定想對方即刻順我節奏，免生急躁誤會。',
+    mixAdvice:'關係底盤穩，但語氣容易太直；慢半拍講清楚會好快回暖。',
+    focusAdvice:'對方同你都比較敏感於彼此態度，宜直接確認需要、少靠估。',
+    calmAdvice:'互動氣氛平穩自然，維持正常交流已經足夠。'},
+  {key:'wealth',title:'資源與開支',planets:['Venus','Jupiter','Saturn','Pluto'],
+    posAdvice:'適合整理帳目、評估長期資源分配，睇得比較清楚。',
+    negAdvice:'容易喺「緊縮受限」同「衝動加碼」之間拉鋸，今日忌憑感覺押注或大額消費。',
+    mixAdvice:'守住底線同上限，先刪減多餘承諾，唔急住一野推盡。',
+    focusAdvice:'資源配置係今日重點議題，宜列清得失再作打算。',
+    calmAdvice:'財務與資源面無明顯劇烈牽動，按原計劃管理即可。'},
+  {key:'health',title:'情緒與身心',planets:['Moon','Sun','Mars','Saturn','Neptune'],
+    posAdvice:'腦袋、行動同感受配合順暢，動手做實事反而令心情更踏實。',
+    negAdvice:'容易覺得微躁或能量被拉扯，記得留返空檔透氣、避免連續熬夜。',
+    mixAdvice:'整體尚算撐得住，留意係咪有細微煩躁累積，適時起身行下散心。',
+    focusAdvice:'今日特別容易察覺自己內在需要，留少少安靜時間俾自己整理。',
+    calmAdvice:'身心節奏平穩，保持正常作息同飲水就可以。'}
+];
+function renderImpactDomains(f){
+  let base=f.aspects.filter(a=>a.orb<=3);
+  let widened=false;
+  if(f.aspects.length&&!base.length){
+    base=f.aspects.filter(a=>a.orb<=5);
+    widened=true;
+  }
+  const labelAspect=a=>profile?`行運${a.a.zh}${a.name}本命${a.b.zh} ${a.orb.toFixed(2)}°`:`${a.a.zh}${a.name}${a.b.zh} ${a.orb.toFixed(2)}°`;
+  const cards=impactDomains.map(d=>{
+    const matched=base.filter(a=>d.planets.includes(a.a.name)||d.planets.includes(a.b.name))
+      .sort((p,q)=>p.orb-q.orb);
+    const h=matched.filter(a=>a.nature==='harmonious').length;
+    const t=matched.filter(a=>a.nature==='tense').length;
+    const c=matched.filter(a=>a.nature==='focus').length;
+    let badge='— 節奏平穩',tone='neutral',advice=d.calmAdvice;
+    if(matched.length){
+      if(h>0&&t>0){
+        if(t>h){badge='▽ 摩擦考驗位';tone='rose';advice=d.negAdvice;}
+        else if(h>=t+2){badge='◈ 順中帶拉扯';tone='gold';advice=d.mixAdvice;}
+        else{badge='◈ 助力拉扯並存';tone='gold';advice=d.mixAdvice;}
+      }else if(h>0){badge='▲ 助力為主';tone='mint';advice=d.posAdvice;}
+      else if(t>0){badge='▽ 摩擦考驗位';tone='rose';advice=d.negAdvice;}
+      else if(c>0){badge='● 聚焦主題';tone='gold';advice=d.focusAdvice;}
+    }
+    const counts=matched.length?`<span class="domainCounts">和${h} · 拉${t}${c?` · 合${c}`:''}</span>`:'';
+    const top=matched.slice(0,3);
+    const tags=top.length?`<div class="domainTags">${top.map(a=>`<span class="domainTag ${a.nature==='tense'?'rose':a.nature==='harmonious'?'mint':'gold'}">${esc(labelAspect(a))}</span>`).join('')}</div>`:'';
+    return `<article class="impactCard ${tone}">
+      <div class="impactTop"><b>${d.title}</b><span class="domainBadge ${tone}">${badge}</span></div>
+      ${counts}${tags}<p>${advice}</p></article>`;
+  }).join('');
+  return `<div class="sectionLabel">四大範疇詳細影響${widened?'（放寬至 5°）':''}</div><div class="impactGrid">${cards}</div><div class="sectionLabel">主要相位明細（點擊標示星盤）</div>`;
+}
 function renderDetails(){
   const f=data.frames[day];
   document.querySelectorAll('[data-panel]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.panel===tab));
@@ -151,7 +310,7 @@ function renderDetails(){
   Dial.select(null);
   if(tab==='daily'){
     const used=new Set();
-    $('details').innerHTML=f.aspects.slice(0,10).map(({a,b,nature,name,angle,orb},i)=>{
+    const listHtml=f.aspects.slice(0,10).map(({a,b,nature,name,angle,orb},i)=>{
       const [area,title,soft,hard]=readings[b.i];
       const from=readings[a.i][0];
       const link=a.i===b.i ? `再睇一次「${area}」` :
@@ -174,6 +333,7 @@ function renderDetails(){
         <span class="pair">${icon(angle)} ${a.zh} ${name} ${profile?'本命':''}${b.zh}<span class="orb">相差 ${orb.toFixed(2)}°</span></span>
         <strong>${heading}</strong><span class="copy">${copy}</span></button>`;
     }).join('')||'<p class="muted">當日未有符合角度範圍嘅主要相位。可查看星體位置，或者揀另一日。</p>';
+    $('details').innerHTML=renderImpactDomains(f)+listHtml;
   }else if(tab==='planets'){
     const position=p=>`${p.sign.name} ${p.degree.toFixed(2)}°${p.retro?' · 逆行':''}`;
     $('details').innerHTML=f.planets.map(p=>`<div class="position"><span>${p.symbol}︎</span><div>
@@ -225,13 +385,24 @@ $('details').onclick=e=>{
 new ResizeObserver(()=>{if(data)plot()}).observe($('plot'));
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
 function renderProfiles(){
-  const options=privateEdition?['我','女朋友'].filter(n=>!list.some(p=>p.name===n)):[];
-  const items=list.slice(0,2);
-  if(profile?.id&&!items.some(p=>p.id===profile.id))items[1]=profile;
-  $('profiles').innerHTML=items.map(p=>`<button data-id="${p.id}" aria-pressed="${profile?.id===p.id}"><span>${esc(p.name)}</span></button>`).join('')+
-    options.slice(0,Math.max(0,2-list.length)).map(n=>`<button data-new="${n}">＋ ${n}</button>`).join('')+
-    (profile&&!profile.id?'<button id="keep">儲存呢份星盤</button>':'')+
-    (profile?'<button id="publicView">一般星象</button>':'');
+  const dateShown=data?.frames?.[day]?.date||Sky.today();
+  const sorted=sortProfiles(list);
+  const pills=sorted.map(p=>{
+    const s=profileDayScore(p,dateShown);
+    const tier=scoreTier(s);
+    return `<button class="profilePill" data-id="${p.id}" aria-pressed="${profile?.id===p.id}"><span>${p.self?'★ ':''}${esc(p.name)}</span><span class="scoreChip ${tier.tone}">${tier.symbol} ${formatScore(s)}</span></button>`;
+  }).join('');
+  const hasSelf=list.some(p=>p.self);
+  const selfBtn=!hasSelf?(legacyOwner&&!profile?.id
+    ?`<button class="profilePill" id="ownerView" aria-pressed="${Boolean(profile?.owner)}"><span>★ 我</span></button>`
+    :`<button data-new-self="1">＋ 設定我</button>`):'';
+  const keepBtn=profile&&!profile.id&&!profile.owner?'<button id="keep">儲存呢份星盤</button>':'';
+  const pairBtn=privateEdition&&!list.some(p=>p.name==='女朋友')&&!list.some(p=>p.relation==='伴侶')
+    ?'<button data-new="女朋友" data-rel="伴侶">＋ 女朋友</button>':'';
+  const addBtn='<button data-add="1">＋ 新增</button>';
+  const publicBtn=profile?'<button id="publicView" aria-pressed="false">一般星象</button>':'';
+  $('profiles').innerHTML=pills+selfBtn+pairBtn+keepBtn+addBtn+publicBtn;
+  updateLibraryLabel();
 }
 load();
 setProfile(profile);
@@ -258,7 +429,10 @@ $('dateBtn').onclick=()=>{
     tz=+$('offset').value;forecast(date);dialog.close();
   };
 };
-function edit(p=null,preset=''){
+function edit(p=null,preset='',opts={}){
+  const defaultSelf=opts.self!==undefined?Boolean(opts.self):Boolean(p?.self);
+  const defaultRel=p?.relation||(opts.relation||(defaultSelf?'自己':''));
+  const relPresets=['自己','伴侶','家人','朋友','同事'];
   modal(p?.id?'編輯星盤':'建立星盤',`<form id="editForm" autocomplete="off">
     <label>稱呼<input id="name" type="text" maxlength="24" placeholder="我、伴侶，或任何暱稱" value="${esc(p?.name||preset)}"></label>
     <div class="fields"><label>出生日期<input id="birthday" type="date" min="1800-01-01" max="${Sky.today()}" value="${p?.date||''}" required></label>
@@ -268,8 +442,11 @@ function edit(p=null,preset=''){
       <label>出生地當時嘅時區<select id="birthZone">${zones(p?.tz??tz)}</select></label>
       <label>解讀主題<select id="focus">${topics}</select></label>
     </div>
+    <label>關係標籤（選填）<input id="relation" type="text" maxlength="12" placeholder="例如：自己、伴侶、家人" value="${esc(defaultRel)}"></label>
+    <div class="relChips" id="relChips">${relPresets.map(r=>`<button type="button" class="chipBtn" data-rel="${r}">${r}</button>`).join('')}</div>
+    <label class="check"><input id="isSelf" type="checkbox" ${defaultSelf?'checked':''}>設為「我」（開啟星軌時預設顯示）</label>
     <label>想留低嘅問題（選填）<input id="note" maxlength="120" value="${esc(p?.note||'')}" placeholder="例如，最近同伴侶點溝通？"></label>
-    <p>${icon('lock')}生日只喺呢部裝置計算。儲存後，同一瀏覽器嘅使用者都睇到。公用裝置建議只查一次。</p>
+    <p>${icon('lock')}${localBridge?.api?'資料會儲存在你本機嘅私人檔案中，不會傳送到網絡。':'生日只喺呢部裝置計算。儲存後，同一瀏覽器嘅使用者都睇到。公用裝置建議只查一次。'}</p>
     <div class="dialogBtns"><button type="submit" value="once" class="outline">只查一次</button>
       <button type="submit" value="save" class="primary">${p?.id?'儲存修改':'儲存並查盤'}</button></div>
     </form>`);
@@ -277,6 +454,13 @@ function edit(p=null,preset=''){
   $('time').disabled=$('unknown').checked;
   $('unknown').onchange=()=>{$('time').disabled=$('unknown').checked};
   $('name').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();$('birthday').focus()}};
+  let manualSelf=Boolean(p);
+  $('isSelf').onchange=()=>manualSelf=true;
+  $('relChips').onclick=e=>{
+    const b=e.target.closest('[data-rel]');if(!b)return;
+    $('relation').value=b.dataset.rel;
+    if(b.dataset.rel==='自己'&&!manualSelf)$('isSelf').checked=true;
+  };
   let manual=!!p;
   $('focus').onchange=()=>manual=true;
   $('note').oninput=e=>{
@@ -292,31 +476,54 @@ function edit(p=null,preset=''){
     const save=e.submitter?.value==='save';
     const date=$('birthday').value;
     if(!Sky.validDate(date)||date>Sky.today())return $('error').textContent='請檢查出生日期。';
-    const name=$('name').value.trim() || '個人星盤';
+    const name=$('name').value.trim() || ($('isSelf').checked?'我':'個人星盤');
+    const relation=$('relation').value.trim();
+    const isSelf=$('isSelf').checked;
     const item={name,date,tz:+$('birthZone').value,time:$('unknown').checked?'':$('time').value,
       note:$('note').value.trim(),topic:$('focus').value,pins:p?.pins||[]};
+    if(isSelf)item.self=true;
+    if(relation)item.relation=relation;
     if(save){
       if(!p?.id&&list.length>=100)return $('error').textContent='已儲存 100 份紀錄，請先備份並整理。';
       if(!crypto.randomUUID)return $('error').textContent='請用支援安全儲存嘅新版瀏覽器。';
       item.id=p?.id||crypto.randomUUID();
-      if(!storeList(p?.id?list.map(r=>r.id===item.id?item:r):[...list,item],item.id))return;
+      const base=isSelf?list.map(r=>{if(!r.self)return r;const {self,...rest}=r;return rest;}):list;
+      if(!storeList(p?.id?base.map(r=>r.id===item.id?item:r):[...base,item],item.id))return;
     }
     const dateShown=data.frames[day].date;
     dialog.close();setProfile(item,dateShown);
-    notify(save?'已儲存到「我的紀錄」':'只查一次，資料未儲存。');
+    notify(save?'已儲存到「多人名單」':'只查一次，資料未儲存。');
   };
+}
+function setSelf(id){
+  const next=list.map(r=>{
+    if(r.id===id)return{...r,self:true};
+    if(!r.self)return r;
+    const {self,...rest}=r;
+    return rest;
+  });
+  const activeId=profile?.id||id;
+  if(!storeList(next,activeId))return;
+  if(profile?.id)profile=list.find(r=>r.id===profile.id)||profile;
+  renderProfiles();
+  if(dialog.open)library();
+  notify('已設為「我」（開啟星軌時會預設顯示）。');
 }
 function choose(id,date){
   const next=list.find(r=>r.id===id)||null;
-  if(storageOK&&!storeList(list,next?.id||null))return;
+  if((storageOK||localBridge?.api)&&!storeList(list,next?.id||null))return;
   if(dialog.open)dialog.close();
   setProfile(next,date||data.frames[day].date);
 }
 $('profiles').onclick=e=>{
   const b=e.target.closest('button');if(!b)return;
-  if(b.dataset.new)return edit(null,b.dataset.new);
+  if(b.id==='ownerView'&&legacyOwner)return setProfile(legacyOwner,data.frames[day].date);
+  if(b.id==='publicView')return choose(null);
+  if(b.dataset.newSelf)return edit(null,'我',{self:true,relation:'自己'});
+  if(b.dataset.add)return edit();
+  if(b.dataset.new)return edit(null,b.dataset.new,{relation:b.dataset.rel||''});
   if(b.id==='keep')return edit(profile);
-  choose(b.dataset.id);
+  if(b.dataset.id)choose(b.dataset.id);
 };
 $('create').onclick=()=>edit();
 $('pin').onclick=()=>{
@@ -328,26 +535,52 @@ $('pin').onclick=()=>{
   profile=next;setDay(day);notify(remove?'已取消收藏':'已收藏日期，到「我的紀錄」重開。');
 };
 function library(){
-  modal('我的紀錄',`<p>${list.length?'撳稱呼切換星盤，或者揀返收藏日期。':'儲低第一份星盤，下次開返就唔使再填生日。'}</p>
-    <div id="entries">${list.map(p=>`<div class="record">
-      <button class="open" data-open="${p.id}"><b>${esc(p.name)}</b><small>${p.date} · ${p.time||'時間不詳'} · ${timezone(p.tz)}</small></button>
+  const dateShown=data?.frames?.[day]?.date||Sky.today();
+  const sorted=sortProfiles(list);
+  const renderRows=(q='')=>{
+    const needle=q.trim().toLowerCase();
+    const filtered=needle?sorted.filter(p=>p.name.toLowerCase().includes(needle)||(p.relation||'').toLowerCase().includes(needle)):sorted;
+    if(!filtered.length&&needle)return'<p class="muted">搵唔到符合條件嘅人物。</p>';
+    return filtered.map(p=>{
+      const s=profileDayScore(p,dateShown);
+      const tier=scoreTier(s);
+      return `<div class="record">
+      <button class="open" data-open="${p.id}">
+        <span class="recordTitle">${p.self?'<span class="selfBadge">★ 我</span>':''}${p.relation&&(!p.self||p.relation!=='自己')?`<span class="relationTag">${esc(p.relation)}</span>`:''}<b>${esc(p.name)}</b><span class="scoreChip ${tier.tone}">${tier.symbol} ${formatScore(s)} 分</span></span>
+        <small>${p.date} · ${p.time||'時間不詳'} · ${timezone(p.tz)}</small>
+      </button>
+      ${p.self?'':`<button class="miniBtn" data-self="${p.id}" title="設為我">設為我</button>`}
       <button class="icon" data-edit="${p.id}" aria-label="編輯 ${esc(p.name)}">${icon('edit')}</button>
       <button class="icon" data-remove="${p.id}" aria-label="刪除 ${esc(p.name)}">${icon('trash')}</button>
       ${p.pins.length?`<div class="bookmarks">${p.pins.map(d=>`<button data-open="${p.id}" data-date="${d}">${icon('pin')}${d}</button>`).join('')}</div>`:''}
-      </div>`).join('')}</div>
-    <button class="primary full" id="add">${icon('plus')}建立星盤</button>
+      </div>`;
+    }).join('');
+  };
+  const backupNote=localBridge?.api
+    ?'紀錄同步儲存於你本機嘅私人檔案中，不會傳送到網絡。重裝或換機前可下載加密備份。'
+    :'本機紀錄未加密，清除網站資料會令紀錄消失。可以下載加密檔，再喺另一部機匯入。';
+  modal(list.length?`多人名單（${list.length} 人）`:'多人名單',`<p>${list.length?`顯示 ${short(dateShown)} 分數；撳稱呼即可切換星盤，或者揀返收藏日期。`:'儲低你同親友嘅星盤（包括你自己），最多 100 人，下次開返唔使再填生日。'}</p>
+    <div class="dialogBtns">
+      <button class="primary" id="add">${icon('plus')}新增人物</button>
+      ${profile?'<button class="outline" id="viewPublic">一般星象</button>':''}
+    </div>
+    ${list.length>=4?'<input type="search" id="searchProfiles" class="searchInput" placeholder="搜尋稱呼或關係...">':''}
+    <div id="entries">${renderRows()}</div>
     ${!privateEdition&&!list.length?'<button class="outline full duo" id="pairMode">切換到雙人紀錄版</button>':''}
     <h3>備份同換機</h3>
-    <p>本機紀錄未加密，清除網站資料會令紀錄消失。可以下載加密檔，再喺另一部機匯入。</p>
+    <p>${backupNote}</p>
     <div class="dialogBtns">
     <button id="export" class="outline" ${list.length?'':'disabled'}>加密備份</button>
     <button id="import" class="outline">匯入備份</button></div>`);
-  $('add').onclick=()=>edit();
+  $('add').onclick=()=>edit(null,'',list.some(p=>p.self)?{}:{self:true,relation:'自己'});
+  if($('viewPublic'))$('viewPublic').onclick=()=>choose(null);
+  if($('searchProfiles'))$('searchProfiles').oninput=e=>{$('entries').innerHTML=renderRows(e.target.value)};
   if($('pairMode'))$('pairMode').onclick=()=>{location.hash='duo';location.reload()};
   $('export').onclick=()=>backup(false);
   $('import').onclick=()=>backup(true);
   $('entries').onclick=e=>{
     const b=e.target.closest('button');if(!b)return;
+    if(b.dataset.self)return setSelf(b.dataset.self);
     if(b.dataset.open)return choose(b.dataset.open,b.dataset.date);
     const p=list.find(item=>item.id===(b.dataset.edit||b.dataset.remove));
     if(b.dataset.edit)return edit(p);

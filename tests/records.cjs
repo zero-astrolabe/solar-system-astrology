@@ -31,4 +31,26 @@ Object.defineProperty(globalThis, 'localStorage', {value:{
   assert.equal(chart.natal.date,p.date);
   assert.deepEqual(chart.natal,Sky.chart(p.date,'12:00',8));
   assert(chart.frames.every(f=>f.aspects.every((a,i,as)=>!i || as[i-1].relevance>=a.relevance)));
+  assert.equal(Sky.dayScore('2026-01-01',p,8),chart.frames[0].score);
+  assert.equal(Sky.dayScore('2026-01-01',null,8),Sky.forecast('2026-01-01',null,'general',8).frames[0].score);
+  const group = [
+    {...p,id:crypto.randomUUID(),name:'Self',self:true,relation:'自己'},
+    {...p,id:crypto.randomUUID(),name:'Partner',relation:'伴侶',date:'1999-05-05'},
+    {...p,id:crypto.randomUUID(),name:'Mom',relation:'家人',date:'1970-03-08'},
+    {...p,id:crypto.randomUUID(),name:'Friend',relation:'朋友',date:'1997-11-11'},
+    {...p,id:crypto.randomUUID(),name:'Peer',self:false,relation:'   ',date:'1995-08-20'}
+  ];
+  Records.save(group,group[0].id);
+  const savedGroup = Records.read().list;
+  assert.equal(savedGroup.length,5);
+  assert.equal(savedGroup[0].self,true);
+  assert.equal(savedGroup[0].relation,'自己');
+  assert.equal(savedGroup[2].relation,'家人');
+  assert.equal(Object.hasOwn(savedGroup[4],'self'),false);
+  assert.equal(Object.hasOwn(savedGroup[4],'relation'),false);
+  const groupFile = await Records.pack(group,pass);
+  assert.deepEqual(await Records.unpack(groupFile,pass),savedGroup);
+  assert.equal(Records.merge([savedGroup[0]],savedGroup).length,5);
+  for(const props of [{self:'yes'},{self:1},{relation:'一二三四五六七八九十一二三'}])
+    assert.throws(()=>Records.save([{...q,...props}],null));
 })().catch(err=>{console.error(err);process.exitCode=1;});

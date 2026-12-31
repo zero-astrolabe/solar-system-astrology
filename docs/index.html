@@ -17,7 +17,7 @@
   <div class="brand"><img src="mark.svg" alt="" width="44" height="44"><h1>星軌</h1><span>Astrolabe</span></div>
   <nav aria-label="主要功能">
     <button id="home" class="current" aria-current="page"><i data-i="orbit"></i>星盤</button>
-    <button id="library"><i data-i="book"></i>我的紀錄</button>
+    <button id="library"><i data-i="book"></i><span id="libraryLabel">多人名單</span></button>
   </nav>
   <div class="actions">
     <button id="guide" class="icon" aria-label="使用指南" title="使用指南"><i data-i="help"></i></button>
@@ -76,6 +76,15 @@
       </div>
       <canvas id="moon" width="260" height="260" aria-hidden="true"></canvas>
     </div>
+    <section id="scoreCard" class="scoreCard" aria-label="當日分數與整體基調">
+      <div class="scoreHead">
+        <div class="scoreMain"><span id="scoreVal" class="scoreVal">0.0</span><span class="scoreUnit">分</span></div>
+        <div class="scoreMeta"><span id="scoreBadge" class="scoreBadge"></span><span id="scoreRank" class="scoreRank"></span></div>
+      </div>
+      <div id="scoreFormula" class="scoreFormula"></div>
+      <p id="scoreSummary" class="scoreSummary"></p>
+      <p id="retroNote" class="retroNote" hidden></p>
+    </section>
     <div class="stats">
       <span class="mint">和諧 <b id="harm"></b></span>
       <span class="rose">拉扯 <b id="tense"></b></span>

@@ -104,5 +104,9 @@ const Sky = (() => {
     }
     return {natal,frames};
   }
-  return {today,shift,validDate,chart,forecast,mod};
+  function dayScore(date, profile, tz) {
+    const natal = profile ? chart(profile.date,profile.time || '12:00',profile.tz) : null;
+    return frame(date,natal,tz,'general').score;
+  }
+  return {today,shift,validDate,chart,forecast,dayScore,mod};
 })();
